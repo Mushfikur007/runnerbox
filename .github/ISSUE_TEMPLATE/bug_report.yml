@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work as the docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks! Please remove your token from anything you paste."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you run, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of ./runnerbox doctor (or docker compose run --rm cli check --online)
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Last 100 log lines (docker compose logs --tail 100 runner)
+      render: text
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS (Apple Silicon), macOS (Intel), Windows, Linux (x86_64), Linux (ARM64), Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Runner mode, Offline mode (local), Both]
+    validations:
+      required: true

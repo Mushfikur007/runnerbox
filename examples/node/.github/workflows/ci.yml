@@ -1,0 +1,9 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --version
+      - run: npm test

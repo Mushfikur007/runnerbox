@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# runnerbox helper for macOS and Linux. It only wraps "docker compose";
+# every command below can also be typed by hand (shown with "runs:").
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+usage() {
+  cat <<'EOF'
+Usage: ./runnerbox <command>
+
+  up             start the runners                 runs: docker compose up -d
+  down           stop and unregister the runners   runs: docker compose down
+  status         runner containers + GitHub state  runs: docker compose ps; docker compose run --rm cli status
+  logs           follow the runner logs            runs: docker compose logs -f runner
+  scale N        run N runners (saved in .env)     runs: docker compose up -d --scale runner=N
+  run [args]     run workflows offline with act    runs: docker compose run --rm local [args]
+                 --project DIR   project folder (default: PROJECT_DIR in .env)
+                 examples: ./runnerbox run --project ~/code/app
+                           ./runnerbox run --project ~/code/app -l           (list jobs)
+                           ./runnerbox run --project ~/code/app pull_request -j test
+  doctor         check Docker, .env, token, disk   runs: docker compose run --rm cli check --online
+  update         pull the newest images, restart   runs: docker compose pull && docker compose up -d
+  remove         stop runners, delete them on GitHub, delete job files
+EOF
+}
+
+say() { printf '%s\n' "$*"; }
+need_env() {
+  if [ ! -f .env ]; then
+    say "No .env file yet. Create it with:  cp .env.example .env   then edit GITHUB_URL and GITHUB_TOKEN."
+    exit 1
+  fi
+}
+env_value() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -n1; }
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  up)     need_env; docker compose up -d "$@" ;;
+  down)   docker compose down "$@" ;;
+  logs)   docker compose logs -f --tail 100 runner ;;
+  status)
+    need_env
+    docker compose ps runner
+    echo
+    docker compose run --rm --quiet-pull cli status
+    ;;
+  scale)
+    need_env
+    n="${1:-}"
+    [[ "$n" =~ ^[0-9]+$ ]] || { say "Usage: ./runnerbox scale N   (for example: ./runnerbox scale 3)"; exit 1; }
+    if grep -q '^RUNNERS=' .env; then
+      sed -i.bak "s/^RUNNERS=.*/RUNNERS=$n/" .env && rm -f .env.bak
+    else
+      echo "RUNNERS=$n" >> .env
+    fi
+    docker compose up -d --scale "runner=$n"
+    ;;
+  run)
+    if [ "${1:-}" = --project ]; then
+      [ -n "${2:-}" ] || { say "--project needs a folder"; exit 1; }
+      PROJECT_DIR="$(cd "$2" && pwd)"
+      export PROJECT_DIR
+      shift 2
+    fi
+    docker compose run --rm local "$@"
+    ;;
+  doctor)
+    ok=0
+    command -v docker >/dev/null || { say "FAIL  Docker is not installed: https://docs.docker.com/get-docker/"; exit 1; }
+    if docker info >/dev/null 2>&1; then
+      say "ok    Docker is running ($(docker info --format '{{.OperatingSystem}}, {{.Architecture}}, {{.NCPU}} CPUs, {{.MemTotal}} bytes memory'))"
+    else
+      say "FAIL  Docker is installed but not running. Start Docker Desktop (or: sudo systemctl start docker)."; exit 1
+    fi
+    if docker compose version >/dev/null 2>&1; then
+      say "ok    $(docker compose version)"
+    else
+      say "FAIL  'docker compose' is missing. Update Docker."; exit 1
+    fi
+    case "$(uname -m)" in x86_64|amd64|arm64|aarch64) say "ok    CPU architecture $(uname -m)" ;; *) say "WARN  CPU architecture $(uname -m) has no runnerbox image"; ok=1 ;; esac
+    free_gb="$(df -Pk . | awk 'NR==2 {print int($4/1024/1024)}')"
+    if [ "${free_gb:-0}" -lt 10 ]; then say "WARN  only ${free_gb} GB free disk here; jobs and images need 10 GB or more"; ok=1; else say "ok    ${free_gb} GB free disk"; fi
+    need_env
+    say "ok    .env found (GITHUB_URL=$(env_value GITHUB_URL), RUNNERS=$(env_value RUNNERS), RUNNER_IMAGE=$(env_value RUNNER_IMAGE))"
+    docker compose run --rm --quiet-pull cli check --online || ok=1
+    if [ "$ok" = 0 ]; then say "All good."; else say "Some checks need attention (see above)."; fi
+    exit "$ok"
+    ;;
+  update) docker compose pull runner local cli; docker compose up -d ;;
+  remove)
+    need_env
+    docker compose down
+    docker compose run --rm --quiet-pull cli remove
+    root="$(env_value RUNNER_WORK_ROOT)"; root="${root:-/tmp/runnerbox}"
+    docker compose run --rm --quiet-pull --entrypoint sh cli -c "rm -rf '$root'/runnerbox-* '$root'/.runner-*" || true
+    say "Runners stopped and removed. Your .env and images are kept."
+    ;;
+  help|-h|--help) usage ;;
+  *) say "Unknown command: $cmd"; echo; usage; exit 1 ;;
+esac

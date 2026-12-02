@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HADOLINT_IMAGE: hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
+
+jobs:
+  lint:
+    name: Lint (shellcheck, hadolint, compose, PowerShell)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: shellcheck
+        run: docker run --rm -v "$PWD":/mnt:ro "$SHELLCHECK_IMAGE" /mnt/docker/entrypoint.sh /mnt/runnerbox
+      - name: hadolint
+        run: docker run --rm -i -v "$PWD/.hadolint.yaml":/.config/hadolint.yaml:ro "$HADOLINT_IMAGE" < docker/Dockerfile
+      - name: docker compose config
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          docker compose --profile local --profile tools config -q
+          RUNNERS=3 RUNNER_IMAGE=full RUNNER_CPUS=2 docker compose config | grep -q 'replicas: 3'
+      - name: PowerShell syntax
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/runnerbox.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | Format-List; exit 1 }
+
+  images:
+    name: Build and smoke test (${{ matrix.arch }})
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build slim
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: slim
+          load: true
+          tags: ghcr.io/mushfikur007/runnerbox:slim
+          cache-from: type=gha,scope=slim-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=slim-${{ matrix.arch }}
+      - name: Build full
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: full
+          load: true
+          tags: ghcr.io/mushfikur007/runnerbox:full
+          cache-from: |
+            type=gha,scope=slim-${{ matrix.arch }}
+            type=gha,scope=full-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=full-${{ matrix.arch }}
+      - name: Image versions
+        run: |
+          docker run --rm ghcr.io/mushfikur007/runnerbox:slim version
+          docker run --rm ghcr.io/mushfikur007/runnerbox:full bash -lc 'node --version; pnpm --version; go version; java -version 2>&1 | head -1; cargo --version; dotnet --version; python3 --version'
+          docker image ls ghcr.io/mushfikur007/runnerbox
+      - name: Entrypoint validates its settings
+        run: |
+          set -x
+          docker run --rm -e GITHUB_URL=https://github.com/octo/repo ghcr.io/mushfikur007/runnerbox:slim check
+          docker run --rm -e GITHUB_URL=https://github.com/octo-org ghcr.io/mushfikur007/runnerbox:slim check
+          # Bad settings must fail fast with exit code 2 and a clear message.
+          for env in "GITHUB_URL=" "GITHUB_URL=not-a-url" "GITHUB_URL=https://github.com/a/b/c"; do
+            rc=0; docker run --rm -e "$env" -e RUNNERBOX_RETRY_DELAY=0 ghcr.io/mushfikur007/runnerbox:slim run || rc=$?
+            test "$rc" = 2
+          done
+          rc=0; docker run --rm -e GITHUB_URL=https://github.com/octo/repo -e RUNNERBOX_RETRY_DELAY=0 ghcr.io/mushfikur007/runnerbox:slim run || rc=$?
+          test "$rc" = 2   # empty token
+          # A wrong token is reported as a 401, not a crash.
+          rc=0; out=$(docker run --rm -e GITHUB_URL=https://github.com/octo/repo -e GITHUB_TOKEN=ghp_invalid -e RUNNERBOX_RETRY_DELAY=0 ghcr.io/mushfikur007/runnerbox:slim run 2>&1) || rc=$?
+          echo "$out"; test "$rc" = 2; echo "$out" | grep -q '401'
+      - name: Offline mode lists and runs the example workflows
+        env:
+          ACT_IMAGE: ghcr.io/mushfikur007/runnerbox:full
+        run: |
+          cp .env.example .env
+          for p in python node go; do
+            PROJECT_DIR=./examples/$p docker compose run --rm local -l
+            PROJECT_DIR=./examples/$p docker compose run --rm local
+          done

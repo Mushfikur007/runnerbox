@@ -16,6 +16,11 @@ API_BODY="$(mktemp)"
 API_STATUS=000
 RB_TOKEN=""
 
+runner_version() {
+  (cd "$RUNNER_SRC" && env -u ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT ./bin/Runner.Listener --version 2>/dev/null | tail -n1 | tr -d '[:space:]')
+}
+arch_label() { case "$(uname -m)" in x86_64) echo X64 ;; aarch64|arm64) echo ARM64 ;; *) uname -m ;; esac; }
+
 log() { printf '[runnerbox] %s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
@@ -140,6 +145,7 @@ grant_docker_socket() {
 as_runner_cmd() {
   RUN_AS=(env -u GITHUB_TOKEN -u GITHUB_URL -u RUNNER_LABELS -u RUNNER_NAME_PREFIX -u RUNNER_GROUP
           -u RUNNER_WORK_ROOT -u RUNNER_EPHEMERAL -u RUNNER_AUTO_UPDATE -u RUNNERBOX_RETRY_DELAY
+          -u ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT
           HOME=/home/runner USER=runner LOGNAME=runner)
   if [ "$(id -u)" = 0 ]; then
     RUN_AS+=(setpriv --reuid=runner --regid=runner --init-groups --)
@@ -169,7 +175,7 @@ prepare_dirs() {
     rm -rf "$WORK_DIR"
     return 0
   fi
-  version="$(cd "$RUNNER_SRC" && ./bin/Runner.Listener --version 2>/dev/null | tr -d '[:space:]')"
+  version="$(runner_version)"
   pristine="$root/.runner-${version:-unknown}-$(uname -m)"
   if [ ! -f "$pristine/.complete" ]; then
     lock="$pristine.lock"
@@ -231,7 +237,7 @@ cmd_run() {
   [ -z "${RUNNER_GROUP:-}" ] || args+=(--runnergroup "$RUNNER_GROUP")
   [ "${RUNNER_AUTO_UPDATE:-true}" = true ] || args+=(--disableupdate)
 
-  log "Registering $NAME for $RUNNER_URL (labels: self-hosted, Linux, $(uname -m), $(labels))"
+  log "Registering $NAME for $RUNNER_URL (labels: self-hosted, Linux, $(arch_label), $(labels))"
   (cd "$RUNNER_HOME" && "${RUN_AS[@]}" ./config.sh "${args[@]}" >/dev/null) \
     || config_error "Runner registration failed (see messages above)."
 
@@ -264,10 +270,13 @@ cmd_run() {
 cmd_check() {
   parse_url
   log "GITHUB_URL ok: $KIND ($SCOPE)"
-  log "Labels: self-hosted, Linux, $(uname -m), $(labels)"
+  log "Labels: self-hosted, Linux, $(arch_label), $(labels)"
   if [ "${1:-}" != --online ]; then
-    [ -n "${GITHUB_TOKEN:-}" ] && log "GITHUB_TOKEN is set (not tested; use 'check --online')" \
-      || log "GITHUB_TOKEN is empty"
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+      log "GITHUB_TOKEN is set (not tested; use 'check --online')"
+    else
+      log "GITHUB_TOKEN is empty"
+    fi
     return 0
   fi
   require_token
@@ -323,7 +332,7 @@ cmd_local() {
   local project=/project image="${ACT_IMAGE:-full}"
   [ -d "$project/.github/workflows" ] || die "No .github/workflows folder in PROJECT_DIR. Set PROJECT_DIR in .env (or the environment) to your project folder."
   case "$image" in
-    full|slim) image="ghcr.io/mushroomfik/runnerbox:$image" ;;
+    full|slim) image="ghcr.io/mushfikur007/runnerbox:$image" ;;
   esac
   mkdir -p "$HOME/.config/act"
   {
@@ -347,7 +356,7 @@ cmd_local() {
 
 cmd_version() {
   echo "runnerbox image: ${RUNNERBOX_VERSION:-dev} ($(uname -m))"
-  echo "GitHub runner:   $(cd "$RUNNER_SRC" && ./bin/Runner.Listener --version 2>/dev/null || echo unknown)"
+  echo "GitHub runner:   $(runner_version)"
   echo "act:             $(act --version 2>/dev/null | awk '{print $3}')"
   echo "docker CLI:      $(docker --version 2>/dev/null)"
 }

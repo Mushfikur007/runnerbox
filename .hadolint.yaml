@@ -1,0 +1,4 @@
+ignored:
+  - DL3008  # apt packages follow the pinned Ubuntu base image
+  - DL3002  # the entrypoint starts as root, then runs the runner as the "runner" user
+  - DL3066

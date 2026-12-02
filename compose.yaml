@@ -27,7 +27,7 @@ x-github-env: &github-env
 services:
   # GitHub Actions runners. Each container takes one job, then restarts as a fresh runner.
   runner:
-    image: ${RUNNERBOX_IMAGE:-ghcr.io/mushroomfik/runnerbox:${RUNNER_IMAGE:-slim}}
+    image: ${RUNNERBOX_IMAGE:-ghcr.io/mushfikur007/runnerbox:${RUNNER_IMAGE:-slim}}
     build:
       <<: *build
       target: ${RUNNER_IMAGE:-slim}
@@ -38,6 +38,8 @@ services:
     # "host" lets jobs reach services: containers on 127.0.0.1:<port>, exactly like GitHub's
     # own runners. See docs/security.md for the trade-off.
     network_mode: ${RUNNER_NETWORK:-host}
+    # Optional CPU cap per runner (e.g. 2). 0 = no cap.
+    cpus: ${RUNNER_CPUS:-0}
     deploy:
       replicas: ${RUNNERS:-2}
     environment:
@@ -52,7 +54,7 @@ services:
 
   # Offline mode: run a project's .github/workflows locally with act. No GitHub account needed.
   local:
-    image: ${RUNNERBOX_TOOLS_IMAGE:-ghcr.io/mushroomfik/runnerbox:slim}
+    image: ${RUNNERBOX_TOOLS_IMAGE:-ghcr.io/mushfikur007/runnerbox:slim}
     build:
       <<: *build
       target: slim
@@ -75,7 +77,7 @@ services:
 
   # Helper commands: status, check, remove, version.
   cli:
-    image: ${RUNNERBOX_TOOLS_IMAGE:-ghcr.io/mushroomfik/runnerbox:slim}
+    image: ${RUNNERBOX_TOOLS_IMAGE:-ghcr.io/mushfikur007/runnerbox:slim}
     build:
       <<: *build
       target: slim

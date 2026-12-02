@@ -35,7 +35,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates curl file git git-lfs gnupg jq less \
+      bsdextrautils build-essential ca-certificates curl file git git-lfs gnupg jq less \
       lsb-release openssh-client python3 python3-dev python3-pip python3-venv \
       rsync tzdata unzip wget xz-utils zip zstd \
  && rm -rf /var/lib/apt/lists/*
@@ -62,7 +62,7 @@ COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/runnerbox-entrypoint
 
 LABEL org.opencontainers.image.title="runnerbox" \
       org.opencontainers.image.description="Free CI for any project: GitHub Actions runners and offline workflow runs in your own Docker" \
-      org.opencontainers.image.source="https://github.com/mushroomfik/runnerbox" \
+      org.opencontainers.image.source="https://github.com/Mushfikur007/runnerbox" \
       org.opencontainers.image.licenses="MIT"
 
 # The entrypoint starts as root only to give the runner user access to the Docker
@@ -73,6 +73,7 @@ CMD ["run"]
 
 # ---------------------------------------------------------------------------
 FROM slim AS full
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG TARGETARCH
 ARG NODE_VERSION=26.13.1
