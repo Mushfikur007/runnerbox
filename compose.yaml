@@ -1,0 +1,91 @@
+# runnerbox: free CI for any project, running in your own Docker.
+#
+#   docker compose up -d                     start the runners (RUNNERS in .env, default 2)
+#   docker compose ps                        see the runner containers
+#   docker compose logs -f runner            follow runner logs
+#   docker compose up -d --scale runner=4    run 4 runners until the next "up"
+#   docker compose down                      stop and unregister the runners
+#   docker compose run --rm local            run PROJECT_DIR's workflows offline (no GitHub needed)
+#   docker compose run --rm cli status       list runners on GitHub
+#   docker compose run --rm cli check --online   test .env and the token
+#
+# Settings live in .env (copy .env.example). See README.md.
+name: runnerbox
+
+x-build: &build
+  context: .
+  dockerfile: docker/Dockerfile
+
+x-github-env: &github-env
+  GITHUB_URL: ${GITHUB_URL:-}
+  GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+  RUNNER_LABELS: ${RUNNER_LABELS:-runnerbox}
+  RUNNER_NAME_PREFIX: ${RUNNER_NAME_PREFIX:-runnerbox}
+  RUNNER_GROUP: ${RUNNER_GROUP:-}
+  RUNNER_WORK_ROOT: ${RUNNER_WORK_ROOT:-/tmp/runnerbox}
+
+services:
+  # GitHub Actions runners. Each container takes one job, then restarts as a fresh runner.
+  runner:
+    image: ${RUNNERBOX_IMAGE:-ghcr.io/mushroomfik/runnerbox:${RUNNER_IMAGE:-slim}}
+    build:
+      <<: *build
+      target: ${RUNNER_IMAGE:-slim}
+    command: ["run"]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 1m
+    # "host" lets jobs reach services: containers on 127.0.0.1:<port>, exactly like GitHub's
+    # own runners. See docs/security.md for the trade-off.
+    network_mode: ${RUNNER_NETWORK:-host}
+    deploy:
+      replicas: ${RUNNERS:-2}
+    environment:
+      <<: *github-env
+      RUNNER_EPHEMERAL: ${RUNNER_EPHEMERAL:-true}
+      RUNNER_AUTO_UPDATE: ${RUNNER_AUTO_UPDATE:-true}
+    volumes:
+      # Lets jobs use docker, services: and container:. This gives jobs root on the Docker host.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same path inside and outside, so container jobs can mount the job folders.
+      - ${RUNNER_WORK_ROOT:-/tmp/runnerbox}:${RUNNER_WORK_ROOT:-/tmp/runnerbox}
+
+  # Offline mode: run a project's .github/workflows locally with act. No GitHub account needed.
+  local:
+    image: ${RUNNERBOX_TOOLS_IMAGE:-ghcr.io/mushroomfik/runnerbox:slim}
+    build:
+      <<: *build
+      target: slim
+    profiles: ["local"]
+    entrypoint: ["/usr/local/bin/runnerbox-entrypoint", "local"]
+    command: []
+    init: true
+    network_mode: host
+    environment:
+      ACT_IMAGE: ${ACT_IMAGE:-full}
+      ACT_EVENT: ${ACT_EVENT:-push}
+      ACT_WORKFLOW: ${ACT_WORKFLOW:-}
+      ACT_JOB: ${ACT_JOB:-}
+      ACT_ARCH: ${ACT_ARCH:-}
+      GITHUB_TOKEN: ${ACT_GITHUB_TOKEN:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${PROJECT_DIR:-./examples/python}:/project:ro
+      - act-cache:/root/.cache
+
+  # Helper commands: status, check, remove, version.
+  cli:
+    image: ${RUNNERBOX_TOOLS_IMAGE:-ghcr.io/mushroomfik/runnerbox:slim}
+    build:
+      <<: *build
+      target: slim
+    profiles: ["tools"]
+    command: ["check"]
+    environment:
+      <<: *github-env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${RUNNER_WORK_ROOT:-/tmp/runnerbox}:${RUNNER_WORK_ROOT:-/tmp/runnerbox}
+
+volumes:
+  act-cache:
