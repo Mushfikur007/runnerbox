@@ -26,6 +26,14 @@ can also reach the folders Docker Desktop shares from your computer (by default 
 If you do not need Docker inside jobs, you can remove the socket line from `compose.yaml`. Then
 `services:`, `container:` and `docker` commands in jobs stop working.
 
+## Who runs the jobs
+
+The container starts as root (so `docker inspect` shows `User=root`), but only to prepare folders
+and give the `runner` user access to the Docker socket: it adds `runner` to the socket's group, which
+is `root` (group 0) on Docker Desktop. The GitHub runner and every job then run as the unprivileged
+`runner` user (uid 1001). Like on GitHub's own runners, `runner` may use `sudo` without a password,
+so this protects against accidents, not against a hostile workflow.
+
 ## Host networking
 
 The runners use `network_mode: host` so that jobs reach `services:` containers on
@@ -50,8 +58,9 @@ Set `RUNNER_NETWORK=bridge` in `.env` to turn it off (then jobs must reach servi
 
 Every runner is registered with `--ephemeral`: GitHub gives it exactly one job and then removes it.
 The container then restarts, wipes the work folder and registers a new runner. A job cannot leave
-a half-finished checkout or build output for the next job. Files outside the work folder (tool
-caches in the container) persist until the container is recreated (`docker compose up -d --force-recreate`).
+a half-finished checkout or build output for the next job. `/tmp` is emptied before every job too.
+Other files outside the work folder (tool caches in the container) persist until the container is
+recreated (`docker compose up -d --force-recreate`).
 
 ## Reporting a security problem
 

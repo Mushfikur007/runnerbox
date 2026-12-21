@@ -5,6 +5,26 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Jobs now get `/tmp` on a Docker volume (ext4 on Docker Desktop), emptied before every job, like
+  the disk-backed `/tmp` of GitHub's runners. Before, `/tmp` was the container's own overlay
+  filesystem, for which `pathconf(PC_FILESIZEBITS)` reports 32 bits, so tests that check a folder
+  can hold files over 4 GB failed only on runnerbox.
+- A new runner container no longer crash-loops on Docker Desktop for Mac while it copies the runner
+  program into `RUNNER_WORK_ROOT`: macOS file sharing cannot hard-link relative symlinks, and the
+  fallback copy then failed with "are the same file". The half-linked folder is now removed first.
+- The runner program copied into `RUNNER_WORK_ROOT` now holds only the files the image ships. Before,
+  it was a copy of `/home/runner`, which is also the jobs' `HOME`, so a copy made after a job (for
+  example after the copy had been deleted) could carry gigabytes of job caches into every new runner.
+  Old `.runner-*` copies are deleted on start.
+
+### Changed
+
+- Documentation: jobs run as the unprivileged `runner` user (the container starts as root only to
+  give that user the Docker socket), host networking verified with `services:` on Docker Desktop
+  for Mac, and how to clean up `/tmp` volumes after `docker compose down`.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added

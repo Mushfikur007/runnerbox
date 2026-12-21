@@ -58,6 +58,9 @@ RUN case "${TARGETARCH}" in \
  && mkdir -p /opt/hostedtoolcache && chown runner:runner /opt/hostedtoolcache \
  && git config --system --add safe.directory '*'
 
+# The runner program's own files; the entrypoint copies only these (HOME also collects job caches).
+RUN mkdir -p /usr/local/share/runnerbox && ls -A /home/runner > /usr/local/share/runnerbox/runner-files
+
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/runnerbox-entrypoint
 
 LABEL org.opencontainers.image.title="runnerbox" \

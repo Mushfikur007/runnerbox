@@ -49,6 +49,10 @@ services:
     volumes:
       # Lets jobs use docker, services: and container:. This gives jobs root on the Docker host.
       - /var/run/docker.sock:/var/run/docker.sock
+      # /tmp on a Docker volume (ext4 on Docker Desktop), like the disk-backed /tmp of GitHub's
+      # runners. The container's own filesystem reports 32-bit file sizes to tools such as
+      # pathconf(PC_FILESIZEBITS). Each container gets its own volume, emptied before every job.
+      - /tmp
       # Same path inside and outside, so container jobs can mount the job folders.
       - ${RUNNER_WORK_ROOT:-/tmp/runnerbox}:${RUNNER_WORK_ROOT:-/tmp/runnerbox}
 
