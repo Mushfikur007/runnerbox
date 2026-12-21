@@ -176,13 +176,19 @@ prepare_dirs() {
     return 0
   fi
   version="$(runner_version)"
-  pristine="$root/.runner-${version:-unknown}-$(uname -m)"
+  pristine="$root/.runnerbox-${version:-unknown}-$(uname -m)"
+  rm -rf "$root"/.runner-*   # runnerbox 0.1.0 copies, which could hold job caches
   if [ ! -f "$pristine/.complete" ]; then
     lock="$pristine.lock"
     for _ in $(seq 1 120); do mkdir "$lock" 2>/dev/null && break; sleep 1; done
     if [ ! -f "$pristine/.complete" ]; then
       rm -rf "$pristine" "$pristine.tmp"
-      cp -a "$RUNNER_SRC/." "$pristine.tmp/"
+      mkdir "$pristine.tmp"
+      # Only the files the image shipped: /home/runner is also the jobs' HOME (caches, setup-pnpm).
+      local file
+      while IFS= read -r file; do
+        cp -a "$RUNNER_SRC/$file" "$pristine.tmp/"
+      done </usr/local/share/runnerbox/runner-files
       touch "$pristine.tmp/.complete"
       mv "$pristine.tmp" "$pristine"
     fi
@@ -199,8 +205,11 @@ prepare_dirs() {
       [ -e "$entry" ] || continue
       case "$(basename "$entry")" in .complete) continue ;; esac
       if [ -d "$entry" ]; then
-        # big read-only folders: hard links (fast, no extra disk); fall back to a copy
-        cp -al "$entry" "$RUNNER_HOME/" 2>/dev/null || cp -a "$entry" "$RUNNER_HOME/"
+        # big read-only folders: hard links (fast, no extra disk); fall back to a copy. Docker
+        # Desktop's macOS file sharing cannot hard-link relative symlinks (node's bin/npm), so
+        # drop the half-linked folder first: copying over it fails with "are the same file".
+        cp -al "$entry" "$RUNNER_HOME/" 2>/dev/null \
+          || { rm -rf "${RUNNER_HOME:?}/$(basename "$entry")"; cp -a "$entry" "$RUNNER_HOME/"; }
       else
         cp -a "$entry" "$RUNNER_HOME/"
       fi
@@ -212,6 +221,18 @@ prepare_dirs() {
   install -d -o runner -g runner "$WORK_DIR"
 }
 
+# A fresh /tmp for every job. Mount points (RUNNER_WORK_ROOT) are kept, and rm never crosses
+# into another filesystem, so a work root nested deeper under /tmp is safe too.
+clean_tmp() {
+  local entry
+  for entry in /tmp/* /tmp/.[!.]* /tmp/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    if mountpoint -q "$entry"; then continue; fi
+    rm -rf --one-file-system "$entry" 2>/dev/null || true
+  done
+  [ "$(id -u)" != 0 ] || chmod 1777 /tmp
+}
+
 RUNNER_PID=""
 STOPPING=0
 on_stop() {
@@ -221,6 +242,8 @@ on_stop() {
 }
 
 cmd_run() {
+  clean_tmp
+  API_BODY="$(mktemp)"
   parse_url
   require_token
   [ "$(id -u)" != 0 ] || grant_docker_socket

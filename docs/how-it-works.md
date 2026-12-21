@@ -50,6 +50,16 @@ container); later restarts are quick.
 On GitHub, a job reaches its `services:` database at `127.0.0.1:<mapped port>`. Docker publishes
 those ports on the Docker host. With `network_mode: host` the runner shares the Docker host's
 network, so `127.0.0.1:<port>` reaches the service exactly like on GitHub. No workflow changes needed.
+This also works on Docker Desktop for Mac: there the "host" is Docker's Linux VM, which is where the
+service ports are published (tested with a TimescaleDB `services:` container).
+
+## Why /tmp is a Docker volume
+
+On GitHub's runners `/tmp` is on the VM's ext4 disk. Inside a container `/tmp` would be the
+container's overlay filesystem, and the C library reports 32-bit file sizes for it
+(`getconf FILESIZEBITS /tmp` prints 32), so a tool or test that checks "can this folder hold a
+4 GB file?" says no. `compose.yaml` therefore gives each runner container its own Docker volume
+at `/tmp` (ext4, 64-bit), and the entrypoint empties it before every job.
 
 ## Offline mode
 

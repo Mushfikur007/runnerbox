@@ -24,7 +24,8 @@ Then look at the logs: `docker compose logs --tail 100 runner`.
 | First start takes 1-2 minutes | Normal: each new runner container copies the runner program into `RUNNER_WORK_ROOT` once. |
 | `docker compose up` builds instead of pulling | The image could not be pulled (offline, or GHCR blocked). Building works too; it takes a few minutes. |
 | The computer is slow while jobs run | Lower `RUNNERS`, or set `RUNNER_CPUS=2` in `.env`, then `docker compose up -d`. On Docker Desktop you can also lower the CPU/memory limit in Settings → Resources. |
-| Disk is filling up | `docker system prune` removes stopped containers and unused images (it does not touch running runners). Job files are wiped after each job. |
+| Disk is filling up | `docker system prune` removes stopped containers and unused images (it does not touch running runners). Job files and `/tmp` are wiped before each job. After `docker compose down`, the runners' old `/tmp` volumes stay until `docker volume prune` (or use `docker compose down -v`). |
+| A test says a folder cannot hold files over 4 GB, or `getconf FILESIZEBITS /tmp` prints 32 | `/tmp` is not on the runner's volume. Keep the `- /tmp` line in `compose.yaml` and run `docker compose up -d --force-recreate`. Only `/tmp` is on the volume: `/home/runner` and the work folder still print 32, so point such tests at `/tmp`. |
 | Offline mode: `No .github/workflows folder` | `PROJECT_DIR` points at the wrong folder. Use an absolute path. |
 | Offline mode: a step fails only locally | See [offline-mode.md](offline-mode.md#what-works-and-what-does-not). |
 
