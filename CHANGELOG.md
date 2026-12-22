@@ -7,6 +7,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A renamed or moved repository no longer stops the runners. GitHub answers the old name with a
+  redirect, which runnerbox did not follow, so registration failed with "307 Moved Permanently"
+  every 60 seconds. runnerbox now follows it, registers at the new URL and logs a hint to update
+  `GITHUB_URL`.
 - The jobs' `HOME` (`/home/runner`) is `0755`, not the base image's world-writable `0777`. Tools
   that check their cache folder's parents, such as `pip-audit` through `platformdirs`, failed with
   "/home/runner, writable by another user", and any local user could write to the jobs' `HOME`.

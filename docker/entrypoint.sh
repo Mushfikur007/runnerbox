@@ -85,7 +85,8 @@ labels() {
 # GitHub API
 
 api() { # api METHOD PATH  -> sets API_STATUS, body in $API_BODY
-  API_STATUS="$(curl -sS -o "$API_BODY" -w '%{http_code}' -X "$1" \
+  # -L: GitHub answers 301/307 for a renamed or transferred repository.
+  API_STATUS="$(curl -sS -L --max-redirs 3 -o "$API_BODY" -w '%{http_code}' -X "$1" \
     --config <(printf 'header = "Authorization: Bearer %s"\n' "$RB_TOKEN") \
     -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
     --connect-timeout 10 --max-time 60 "${API}/$2")" || API_STATUS=000
@@ -104,6 +105,19 @@ explain_api_error() {
          log "A personal account cannot have account-wide runners: use a repository URL. A fine-grained token must include this repository." ;;
     *)   log "GitHub API error $API_STATUS during $what: ${msg:-$(head -c 300 "$API_BODY")}" ;;
   esac
+}
+
+follow_rename() { # a renamed repository keeps working, but config.sh needs its current URL
+  [ "$KIND" = repository ] || return 0
+  api GET "$SCOPE"
+  [ "$API_STATUS" = 200 ] || return 0
+  local now
+  now="$(jq -r '.full_name // empty' "$API_BODY")"
+  if [ -n "$now" ] && [ "repos/${now,,}" != "${SCOPE,,}" ]; then
+    log "GitHub says this repository is now $now (renamed or moved). Using it; update GITHUB_URL in .env."
+    SCOPE="repos/$now"
+    RUNNER_URL="https://${GH_HOST}/$now"
+  fi
 }
 
 runner_token() { # runner_token registration-token|remove-token
@@ -252,6 +266,7 @@ cmd_run() {
   rm -f "$RUNNER_HOME/.runner" "$RUNNER_HOME/.credentials" "$RUNNER_HOME/.credentials_rsaparams"
   as_runner_cmd
 
+  follow_rename
   local reg
   reg="$(runner_token registration-token)" || config_error "Could not get a registration token from GitHub."
   local args=(--unattended --url "$RUNNER_URL" --token "$reg" --name "$NAME" --labels "$(labels)"
