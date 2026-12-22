@@ -56,6 +56,7 @@ RUN case "${TARGETARCH}" in \
  && chmod 0755 /usr/local/lib/docker/cli-plugins/docker-compose \
  && act --version && docker compose version \
  && mkdir -p /opt/hostedtoolcache && chown runner:runner /opt/hostedtoolcache \
+ && chmod 0755 /home/runner \
  && git config --system --add safe.directory '*'
 
 # The runner program's own files; the entrypoint copies only these (HOME also collects job caches).
