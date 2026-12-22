@@ -10,18 +10,46 @@ You need only Docker. It works for any repository, any organisation and any lang
 | **Runner mode** (default) | Your normal GitHub Actions workflows run on *your* machine instead of GitHub's machines. Pull requests get the same green checks. | Docker + a GitHub token |
 | **Offline mode** | Runs a project's `.github/workflows` on your machine with [act](https://github.com/nektos/act). No GitHub account, no internet minutes. | Docker only |
 
-## Is it really free?
+> **Security:** the runners mount the host's Docker socket, so any job can take full control of
+> the Docker host. Use runnerbox only with private repositories (or repositories where only people
+> you trust can start workflows). Never use it for pull requests from forks of a public repository.
+> Details: [docs/security.md](docs/security.md).
 
-Yes.
+```bash
+git clone https://github.com/Mushfikur007/runnerbox && cd runnerbox
+cp .env.example .env   # set GITHUB_URL and GITHUB_TOKEN (see step 2 below)
+docker compose up -d   # your runners appear under Settings → Actions → Runners
+```
 
-- GitHub does not charge for jobs that run on **self-hosted runners** (your own machines). See
-  GitHub's page [About billing for GitHub Actions](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions):
-  *"GitHub Actions usage is free for self-hosted runners."*
+## Why
+
+GitHub-hosted runners are free for public repositories, but private repositories spend a monthly
+allowance (on the Free plan, $12 of compute, about 2,000 Linux minutes) and then cost money.
+Self-hosted runners do not count against it. From GitHub's page
+[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions):
+*"The following usage remains free independently and does not reduce the included compute usage:
+[...] Self-hosted runners."*
+
+So runnerbox is most useful for **private repositories**: you keep your normal workflows, the jobs
+run on a machine you already have, and pull requests still get their checks.
+
 - runnerbox is MIT-licensed and uses only free, open-source parts (the official GitHub runner, Docker CLI, act).
 - You pay only for your own electricity and computer.
 
 Note: GitHub may still block *all* Actions on an account with an unpaid bill or a spending limit
 problem. Fix the billing page first if every job (even self-hosted) stays "queued" with a billing message.
+
+## Compared with other ways to self-host
+
+| | runnerbox | [Official runner](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners), installed by hand | [Actions Runner Controller (ARC)](https://github.com/actions/actions-runner-controller) |
+|---|---|---|---|
+| You need | Docker | A machine, a shell, and a registration token for each runner | A Kubernetes cluster and Helm |
+| Setup | One `.env`, `docker compose up -d` | Download, `config.sh`, install as a service, repeat per runner | Install the controller, then a runner scale set per repository or organisation |
+| Fresh runner per job | Yes (`--ephemeral`, empty work folder) | No by default: files from earlier jobs stay on the machine | Yes (new pod per job) |
+| Scaling | Fixed count: `RUNNERS=4` | One runner per install | Autoscales with the job queue |
+| `services:` and `container:` jobs | Yes (host Docker) | Yes, if Docker is installed | Yes (Docker-in-Docker or Kubernetes mode) |
+| Run workflows with no GitHub | Yes (offline mode, act) | No | No |
+| Best for | One machine, a few repositories or one organisation | A single long-lived machine you manage yourself | Teams that already run Kubernetes and need autoscaling |
 
 ## Quick start (3 steps)
 
@@ -130,6 +158,8 @@ Both are built for `amd64` (Intel/AMD) and `arm64` (Apple Silicon, Raspberry Pi 
 Note for Apple Silicon Macs: the runners are `ARM64`. Jobs that need an x86 (`X64`) machine should keep using GitHub's runners or a runnerbox on an Intel/AMD machine.
 
 ## FAQ
+
+Something not working? Start with `./runnerbox doctor`, then [docs/troubleshooting.md](docs/troubleshooting.md).
 
 **Does my computer need to stay on?** Yes. Jobs run only while Docker is running. If it is off,
 jobs wait in the queue (up to 24 hours) and start when the runners come back.
