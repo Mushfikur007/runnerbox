@@ -7,6 +7,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The jobs' `HOME` (`/home/runner`) is `0755`, not the base image's world-writable `0777`. Tools
+  that check their cache folder's parents, such as `pip-audit` through `platformdirs`, failed with
+  "/home/runner, writable by another user", and any local user could write to the jobs' `HOME`.
 - Jobs now get `/tmp` on a Docker volume (ext4 on Docker Desktop), emptied before every job, like
   the disk-backed `/tmp` of GitHub's runners. Before, `/tmp` was the container's own overlay
   filesystem, for which `pathconf(PC_FILESIZEBITS)` reports 32 bits, so tests that check a folder
