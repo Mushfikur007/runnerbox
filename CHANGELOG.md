@@ -21,6 +21,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- README: security note and a three-line quick start at the top, why self-hosted runners help
+  private repositories (with GitHub's current billing page), and a comparison with the official
+  runner and Actions Runner Controller.
 - Documentation: jobs run as the unprivileged `runner` user (the container starts as root only to
   give that user the Docker socket), host networking verified with `services:` on Docker Desktop
   for Mac, and how to clean up `/tmp` volumes after `docker compose down`.
